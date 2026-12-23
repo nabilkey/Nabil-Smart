@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: neba-remote-control
+    env: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: NEBA_DB_PATH
+        value: /app/data/neba_users.db

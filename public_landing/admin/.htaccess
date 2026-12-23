@@ -1,0 +1,4 @@
+AuthType Basic
+AuthName "Neba Remote Admin"
+AuthUserFile /home/smarttpd/domains/remote.smarttechcoop.com/public_html/admin/.htpasswd
+Require valid-user

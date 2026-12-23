@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neba Remote Control</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--accent); letter-spacing: 0.3px; }
+    .brand img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
+    .auth-logo { width: 88px; height: 88px; border-radius: 18px; display: block; margin: 0 auto 14px; }
+    .container { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px; margin-bottom: 20px;
+    }
+    .auth-box { max-width: 400px; margin: 64px auto; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text);
+      margin-bottom: 14px; font-size: 14px;
+    }
+    button {
+      padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer;
+      background: var(--accent); color: #0f172a; font-weight: 600; font-size: 14px;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--danger); color: #fff; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .error { color: #f87171; font-size: 13px; margin-top: 8px; }
+    .sessions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .session-item {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .viewer-wrap {
+      background: #000; border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; display: flex; justify-content: center; align-items: center;
+      min-height: 480px;
+    }
+    canvas { max-width: 100%; height: auto; cursor: crosshair; outline: none; }
+    .hidden { display: none !important; }
+    .pill {
+      display: inline-block; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; background: rgba(34, 197, 94, 0.15); color: var(--ok);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/assets/logo.png" alt="Neba Remote Control logo" />
+      <span>Neba Remote Control</span>
+    </div>
+    <div id="userBar" class="row hidden">
+      <span id="userEmail" class="muted"></span>
+      <button class="secondary" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Login / Register -->
+    <div id="authView" class="card auth-box">
+      <img class="auth-logo" src="/assets/logo.png" alt="Neba Remote Control logo" />
+      <h2 style="margin-top:0;text-align:center">Support Technician Login</h2>
+      <p class="muted">Sign in with your email account to access customer support sessions.</p>
+      <label>Email</label>
+      <input id="emailInput" type="email" placeholder="support@example.com" />
+      <label>Password</label>
+      <input id="passwordInput" type="password" placeholder="At least 6 characters" />
+      <div class="row">
+        <button onclick="auth('login')">Sign In</button>
+        <button class="secondary" onclick="auth('register')">Create Account</button>
+      </div>
+      <div id="authError" class="error"></div>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="dashboardView" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">Connect by Session Code</h3>
+        <div class="row">
+          <input id="codeInput" type="text" placeholder="Enter 6-digit code" style="max-width:220px;margin:0" />
+          <button onclick="connectByCode()">Connect</button>
+          <button class="secondary" onclick="loadSessions()">Refresh List</button>
+        </div>
+        <div id="dashStatus" class="muted" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Online Customer Devices</h3>
+        <div id="sessionsList" class="sessions"></div>
+      </div>
+    </div>
+
+    <!-- Remote Viewer -->
+    <div id="viewerView" class="card hidden">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <div class="row">
+          <span class="pill">LIVE</span>
+          <strong id="activeTitle">Session</strong>
+        </div>
+        <div class="row">
+          <button id="voiceBtn" class="secondary" onclick="toggleVoice()">Enable Voice</button>
+          <button class="danger" onclick="disconnect()">Disconnect</button>
+        </div>
+      </div>
+      <div class="viewer-wrap" style="position:relative">
+        <div id="waitingBanner" class="muted" style="position:absolute">Waiting for customer screen...</div>
+        <canvas id="screenCanvas" tabindex="0"></canvas>
+      </div>
+      <p class="muted" style="margin-bottom:0">
+        Click inside the screen to send mouse and keyboard input.
+      </p>
+    </div>
+
+    <div class="muted" style="text-align:center;margin-top:24px;padding-bottom:20px">
+      Support: <strong>Eng Nabil - Support Tech</strong> &bull; Call: <strong>+2519 21 65 18 27</strong> &bull;
+      <a href="https://smarttechcoop.com" target="_blank" style="color:var(--accent);text-decoration:none">Smart Tech Cooperative</a>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem("neba_token") || "";
+    let userEmail = localStorage.getItem("neba_email") || "";
+    let ws = null;
+    let currentSessionId = "";
+    let audioWs = null;
+    let audioCtx = null;
+    let micStream = null;
+    let micProcessor = null;
+    let voiceActive = false;
+    let nextPlayTime = 0;
+
+    const authView = document.getElementById("authView");
+    const dashboardView = document.getElementById("dashboardView");
+    const viewerView = document.getElementById("viewerView");
+    const userBar = document.getElementById("userBar");
+    const canvas = document.getElementById("screenCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function updateUI() {
+      if (token) {
+        authView.classList.add("hidden");
+        dashboardView.classList.remove("hidden");
+        userBar.classList.remove("hidden");
+        document.getElementById("userEmail").textContent = userEmail;
+        loadSessions();
+      } else {
+        authView.classList.remove("hidden");
+        dashboardView.classList.add("hidden");
+        viewerView.classList.add("hidden");
+        userBar.classList.add("hidden");
+      }
+    }
+
+    async function auth(mode) {
+      const email = document.getElementById("emailInput").value.trim();
+      const password = document.getElementById("passwordInput").value;
+      const errEl = document.getElementById("authError");
+      errEl.textContent = "";
+
+      const res = await fetch(`/api/${mode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.detail || "Authentication failed.";
+        return;
+      }
+      token = data.token;
+      userEmail = data.email;
+      localStorage.setItem("neba_token", token);
+      localStorage.setItem("neba_email", userEmail);
+      updateUI();
+    }
+
+    function logout() {
+      disconnect();
+      token = "";
+      userEmail = "";
+      localStorage.removeItem("neba_token");
+      localStorage.removeItem("neba_email");
+      updateUI();
+    }
+
+    async function loadSessions() {
+      const listEl = document.getElementById("sessionsList");
+      const res = await fetch(`/api/sessions?token=${encodeURIComponent(token)}`);
+      if (res.status === 401) return logout();
+      const data = await res.json();
+      if (!data.sessions.length) {
+        listEl.innerHTML = `<div class="muted">No customer agents connected yet. Run <code>python agent.py</code> on a Windows PC.</div>`;
+        return;
+      }
+      listEl.innerHTML = data.sessions.map(s => `
+        <div class="session-item">
+          <div>
+            <strong>${s.hostname}</strong>
+            <div class="muted">Code: ${s.session_id} (${s.width}x${s.height})</div>
+          </div>
+          <button onclick="connectSession('${s.session_id}', '${s.hostname}')">Control</button>
+        </div>
+      `).join("");
+    }
+
+    function connectByCode() {
+      const code = document.getElementById("codeInput").value.replace(/\D/g, "");
+      if (!code) return;
+      connectSession(code, `Code ${code}`);
+    }
+
+    function connectSession(sessionId, label) {
+      disconnect();
+      currentSessionId = sessionId;
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/viewer/${sessionId}?token=${encodeURIComponent(token)}`);
+      ws.binaryType = "blob";
+
+      document.getElementById("activeTitle").textContent = `${label} (${sessionId})`;
+      document.getElementById("waitingBanner").classList.remove("hidden");
+      viewerView.classList.remove("hidden");
+      dashboardView.classList.add("hidden");
+
+      ws.onmessage = async (event) => {
+        if (typeof event.data === "string") {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "error" || msg.type === "agent_disconnected") {
+            document.getElementById("dashStatus").textContent = msg.message || "Customer disconnected.";
+            disconnect();
+          }
+          return;
+        }
+        document.getElementById("waitingBanner").classList.add("hidden");
+        const bitmap = await createImageBitmap(event.data);
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+        }
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+      };
+
+      ws.onclose = () => {
+        if (!viewerView.classList.contains("hidden")) {
+          disconnect();
+        }
+      };
+      canvas.focus();
+    }
+
+    async function toggleVoice() {
+      const btn = document.getElementById("voiceBtn");
+      if (voiceActive) {
+        stopVoice();
+        return;
+      }
+      if (!currentSessionId) return;
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+        nextPlayTime = audioCtx.currentTime;
+        const proto = location.protocol === "https:" ? "wss" : "ws";
+        audioWs = new WebSocket(`${proto}://${location.host}/ws/audio/viewer/${currentSessionId}?token=${encodeURIComponent(token)}`);
+        audioWs.binaryType = "arraybuffer";
+
+        audioWs.onmessage = (event) => {
+          if (!audioCtx || !(event.data instanceof ArrayBuffer)) return;
+          const int16 = new Int16Array(event.data);
+          const float32 = new Float32Array(int16.length);
+          for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
+          const buffer = audioCtx.createBuffer(1, float32.length, 16000);
+          buffer.copyToChannel(float32, 0);
+          const src = audioCtx.createBufferSource();
+          src.buffer = buffer;
+          src.connect(audioCtx.destination);
+          const startAt = Math.max(audioCtx.currentTime, nextPlayTime);
+          src.start(startAt);
+          nextPlayTime = startAt + buffer.duration;
+        };
+
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const source = audioCtx.createMediaStreamSource(micStream);
+        micProcessor = audioCtx.createScriptProcessor(1024, 1, 1);
+        source.connect(micProcessor);
+        micProcessor.connect(audioCtx.destination);
+
+        micProcessor.onaudioprocess = (e) => {
+          if (!audioWs || audioWs.readyState !== WebSocket.OPEN) return;
+          const input = e.inputBuffer.getChannelData(0);
+          const pcm = new Int16Array(input.length);
+          for (let i = 0; i < input.length; i++) {
+            const s = Math.max(-1, Math.min(1, input[i]));
+            pcm[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+          }
+          audioWs.send(pcm.buffer);
+        };
+
+        voiceActive = true;
+        btn.textContent = "Mute Voice";
+        btn.classList.remove("secondary");
+      } catch (err) {
+        alert("Microphone access failed: " + err.message);
+        stopVoice();
+      }
+    }
+
+    function stopVoice() {
+      voiceActive = false;
+      const btn = document.getElementById("voiceBtn");
+      if (btn) {
+        btn.textContent = "Enable Voice";
+        btn.classList.add("secondary");
+      }
+      if (micProcessor) { micProcessor.disconnect(); micProcessor = null; }
+      if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+      if (audioWs) { audioWs.close(); audioWs = null; }
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    }
+
+    function disconnect() {
+      stopVoice();
+      currentSessionId = "";
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+      viewerView.classList.add("hidden");
+      if (token) {
+        dashboardView.classList.remove("hidden");
+        loadSessions();
+      }
+    }
+
+    function sendInput(payload) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    function getNormalizedCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+      };
+    }
+
+    canvas.addEventListener("mousemove", (e) => {
+      const { x, y } = getNormalizedCoords(e);
+      sendInput({ type: "mouse_move", x, y });
+    });
+    canvas.addEventListener("mousedown", (e) => {
+      canvas.focus();
+      sendInput({ type: "mouse_down", button: e.button });
+    });
+    canvas.addEventListener("mouseup", (e) => {
+      sendInput({ type: "mouse_up", button: e.button });
+    });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      sendInput({ type: "wheel", dx: e.deltaX > 0 ? -1 : e.deltaX < 0 ? 1 : 0, dy: e.deltaY > 0 ? -1 : 1 });
+    });
+    canvas.addEventListener("keydown", (e) => {
+      e.preventDefault();
+      sendInput({ type: "key_down", key: e.key });
+    });
+    canvas.addEventListener("keyup", (e) => {
+      e.preventDefault();
+      sendInput({ type: "key_up", key: e.key });
+    });
+
+    updateUI();
+  </script>
+</body>
+</html>
