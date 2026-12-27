@@ -37,7 +37,8 @@ class HomeGate extends StatefulWidget {
 }
 
 class _HomeGateState extends State<HomeGate> {
-  String _serverUrl = 'https://remote.smarttechcoop.com';
+  static const String _defaultServerUrl = 'https://remote.smarttechcoop.com';
+  String _serverUrl = _defaultServerUrl;
   String _token = '';
   String _email = '';
   bool _loading = true;
@@ -50,8 +51,12 @@ class _HomeGateState extends State<HomeGate> {
 
   Future<void> _loadSavedAuth() async {
     final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('server_url') ?? '';
+    final useSaved = saved.isNotEmpty &&
+        !saved.contains('127.0.0.1') &&
+        !saved.contains('localhost');
     setState(() {
-      _serverUrl = prefs.getString('server_url') ?? _serverUrl;
+      _serverUrl = useSaved ? saved : _defaultServerUrl;
       _token = prefs.getString('token') ?? '';
       _email = prefs.getString('email') ?? '';
       _loading = false;
@@ -118,6 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordCtrl = TextEditingController();
   String _error = '';
   bool _busy = false;
+  bool _showServerField = false;
 
   @override
   void initState() {
@@ -125,12 +131,45 @@ class _LoginScreenState extends State<LoginScreen> {
     _serverCtrl = TextEditingController(text: widget.initialServerUrl);
   }
 
+  Future<void> _unlockServerUrl() async {
+    final pinCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Admin Unlock'),
+        content: TextField(
+          controller: pinCtrl,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Admin PIN'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, pinCtrl.text.trim() == '2519'),
+            child: const Text('Unlock'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() => _showServerField = true);
+    }
+  }
+
   Future<void> _submit(String mode) async {
     setState(() {
       _busy = true;
       _error = '';
     });
-    final base = _serverCtrl.text.trim().replaceAll(RegExp(r'/$'), '');
+    var base = _serverCtrl.text.trim().replaceAll(RegExp(r'/$'), '');
+    if (base.contains('127.0.0.1') || base.contains('localhost')) {
+      setState(() {
+        _error = 'Localhost (127.0.0.1) does not work on a phone. Tap the lock icon (PIN 2519) to enter your live HTTPS server URL.';
+        _busy = false;
+      });
+      return;
+    }
     try {
       final res = await http.post(
         Uri.parse('$base/api/$mode'),
@@ -140,6 +179,10 @@ class _LoginScreenState extends State<LoginScreen> {
           'password': _passwordCtrl.text,
         }),
       );
+      if (res.body.trimLeft().startsWith('<')) {
+        setState(() => _error = 'Server returned HTML instead of API JSON. Make sure your Render/Cloudflare Web Service URL is configured.');
+        return;
+      }
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode >= 200 && res.statusCode < 300) {
         await widget.onSuccess(base, data['token'] as String, data['email'] as String);
@@ -156,20 +199,31 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Neba Remote Control')),
+      appBar: AppBar(
+        title: const Text('Neba Remote Control'),
+        actions: [
+          IconButton(
+            onPressed: _unlockServerUrl,
+            icon: Icon(_showServerField ? Icons.lock_open : Icons.lock_outline),
+            tooltip: 'Admin server settings',
+          ),
+        ],
+      ),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            TextField(
-              controller: _serverCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Server URL',
-                hintText: 'http://192.168.1.10:8000',
+            if (_showServerField) ...[
+              TextField(
+                controller: _serverCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Server URL (Admin)',
+                  hintText: 'https://remote.smarttechcoop.com',
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             TextField(
               controller: _emailCtrl,
               keyboardType: TextInputType.emailAddress,
@@ -293,16 +347,17 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     controller: _codeCtrl,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: '6-digit Session Code',
+                      labelText: 'Enter 9-digit Address Number',
+                      hintText: 'e.g. 412 839 501',
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 FilledButton(
                   onPressed: () {
-                    final code = _codeCtrl.text.trim();
+                    final code = _codeCtrl.text.replaceAll(RegExp(r'\D'), '');
                     if (code.isNotEmpty) {
-                      _openSession(code, 'Code $code');
+                      _openSession(code, 'Address $code');
                     }
                   },
                   child: const Text('Connect'),
